@@ -282,6 +282,65 @@
     .ap-img { width: 100%; border-radius: 12px; box-shadow: var(--shadow); }
     .ap-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; align-items: center; }
 
+    /* Photo-Only Slideshow & Fullscreen */
+    .photo-only-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 1.5rem;
+      box-shadow: var(--shadow);
+      display: none;
+    }
+    .photo-only-panel.active { display: flex; flex-direction: column; gap: 1rem; }
+    .po-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
+      flex: 1;
+      min-height: 60vh;
+      background: #0f172a;
+      border-radius: 14px;
+      padding: 1rem;
+      color: #f8fafc;
+    }
+    .po-stage img {
+      max-height: 70vh;
+      max-width: 100%;
+      object-fit: contain;
+      border-radius: 10px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+    .po-caption { font-size: 1rem; font-weight: 700; text-align: center; }
+    .autoplay-panel:fullscreen, .photo-only-panel:fullscreen {
+      width: 100vw;
+      height: 100vh;
+      border-radius: 0;
+      border: none;
+      padding: 1.25rem 2rem;
+      background: #0f172a;
+      color: #f8fafc;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+    .autoplay-panel:fullscreen .ap-layout {
+      flex: 1;
+      align-items: center;
+      grid-template-columns: minmax(300px, 44vw) 1fr;
+    }
+    .autoplay-panel:fullscreen .ap-img {
+      max-height: calc(100vh - 120px);
+      width: auto;
+      max-width: 100%;
+      margin: 0 auto;
+      display: block;
+    }
+    .autoplay-panel:fullscreen .ocr-box { background: #1e293b; color: #e2e8f0; }
+    .photo-only-panel:fullscreen .po-stage { min-height: 0; flex: 1; padding: 0.5rem; }
+    .photo-only-panel:fullscreen .po-stage img { max-height: calc(100vh - 150px); }
+
     /* Lightbox */
     #lightbox {
       position: fixed;
@@ -378,9 +437,21 @@
             <option value="summary">播報模式：僅播放說明</option>
             <option value="ocr">播報模式：僅播放原文</option>
           </select>
+          <button id="ap-fs" class="tab-btn">⛶ 全螢幕播放</button>
           <span id="ap-counter" style="font-weight:700; margin-left:auto;"></span>
         </div>
         <div id="ap-content" class="ap-layout"></div>
+      </section>
+
+      <section id="photo-only-panel" class="photo-only-panel">
+        <div class="ap-controls" style="margin-bottom:0;">
+          <button id="po-prev" class="tab-btn">⏮ 上一張</button>
+          <button id="po-toggle" class="tab-btn active">⏸ 暫停輪播</button>
+          <button id="po-next" class="tab-btn">⏭ 下一張</button>
+          <button id="po-fs" class="tab-btn">⛶ 全螢幕播放</button>
+          <span id="po-timer" style="font-weight:700; margin-left:auto;"></span>
+        </div>
+        <div id="po-stage" class="po-stage"></div>
       </section>
     </main>
   </div>
@@ -414,6 +485,12 @@
     // Autoplay state
     let apRunning = false;
     let apIndex = 0;
+
+    // Photo-only 10s slideshow state
+    let poRunning = false;
+    let poIndex = 0;
+    let poSecondsLeft = 10;
+    let poInterval = null;
 
     async function loadVaultPayload() {
       if (window.HARP_VAULT) return window.HARP_VAULT;
@@ -496,6 +573,8 @@
         if (e.target.id === "lightbox") e.target.classList.remove("open");
       });
       initAutoplay();
+      initPhotoOnly();
+      document.addEventListener("fullscreenchange", updateFsButtons);
     }
 
     function renderStats() {
@@ -526,13 +605,13 @@
 
     function renderTabs() {
       const cats = Array.from(new Set(ITEMS.map((i) => i.category)));
-      const tabList = ["全部作品", ...cats, "自動播放"];
+      const tabList = ["全部作品", ...cats, "自動播放", "純圖輪播"];
       const tabsEl = document.getElementById("tabs");
       tabsEl.innerHTML = "";
       tabList.forEach((t) => {
         const btn = document.createElement("button");
         btn.className = "tab-btn" + (t === currentTab ? " active" : "");
-        btn.textContent = t === "自動播放" ? "🎬 自動播放" : t;
+        btn.textContent = t === "自動播放" ? "🎬 自動播放" : (t === "純圖輪播" ? "🖼️ 純圖輪播 (10秒)" : t);
         btn.onclick = () => selectTab(t);
         tabsEl.appendChild(btn);
       });
@@ -542,14 +621,23 @@
       currentTab = tab;
       renderTabs();
       const isAp = tab === "自動播放";
-      document.getElementById("gallery-grid").classList.toggle("hidden", isAp);
+      const isPo = tab === "純圖輪播";
+      document.getElementById("gallery-grid").classList.toggle("hidden", isAp || isPo);
       document.getElementById("autoplay-panel").classList.toggle("active", isAp);
+      document.getElementById("photo-only-panel").classList.toggle("active", isPo);
       if (isAp) {
+        stopPhotoOnly();
         renderAutoplayCard();
+      } else if (isPo) {
+        apRunning = false;
+        updateApToggleBtn();
+        stopAudio();
+        startPhotoOnly();
       } else {
         apRunning = false;
         updateApToggleBtn();
         stopAudio();
+        stopPhotoOnly();
         renderGallery();
       }
     }
@@ -633,6 +721,78 @@
         if (apRunning) playAutoplaySequence();
         else stopAudio();
       };
+      document.getElementById("ap-fs").onclick = () => toggleFullscreen(document.getElementById("autoplay-panel"));
+    }
+
+    function toggleFullscreen(el) {
+      if (!document.fullscreenElement) {
+        el.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    }
+
+    function updateFsButtons() {
+      const isFs = !!document.fullscreenElement;
+      const apFs = document.getElementById("ap-fs");
+      const poFs = document.getElementById("po-fs");
+      if (apFs) apFs.textContent = isFs ? "⛶ 退出全螢幕" : "⛶ 全螢幕播放";
+      if (poFs) poFs.textContent = isFs ? "⛶ 退出全螢幕" : "⛶ 全螢幕播放";
+    }
+
+    function initPhotoOnly() {
+      document.getElementById("po-prev").onclick = () => {
+        poIndex = (poIndex - 1 + ITEMS.length) % ITEMS.length;
+        poSecondsLeft = 10;
+        renderPhotoOnlyCard();
+      };
+      document.getElementById("po-next").onclick = () => {
+        poIndex = (poIndex + 1) % ITEMS.length;
+        poSecondsLeft = 10;
+        renderPhotoOnlyCard();
+      };
+      document.getElementById("po-toggle").onclick = () => {
+        poRunning = !poRunning;
+        updatePoToggleBtn();
+      };
+      document.getElementById("po-fs").onclick = () => toggleFullscreen(document.getElementById("photo-only-panel"));
+    }
+
+    function updatePoToggleBtn() {
+      document.getElementById("po-toggle").textContent = poRunning ? "⏸ 暫停輪播" : "▶ 繼續輪播";
+    }
+
+    function renderPhotoOnlyCard() {
+      const it = ITEMS[poIndex];
+      if (!it) return;
+      const author = `${it.cls}${it.name ? " " + it.name : ""}`;
+      document.getElementById("po-timer").textContent = `第 ${poIndex + 1} / ${ITEMS.length} 張 · 倒數 ${poSecondsLeft} 秒`;
+      document.getElementById("po-stage").innerHTML = `
+        <img src="images/${it.id}.jpg" alt="${it.title}" />
+        <div class="po-caption">${it.title}（${author}）</div>
+      `;
+    }
+
+    function startPhotoOnly() {
+      stopPhotoOnly();
+      poRunning = true;
+      poSecondsLeft = 10;
+      updatePoToggleBtn();
+      renderPhotoOnlyCard();
+      poInterval = setInterval(() => {
+        if (!poRunning) return;
+        poSecondsLeft--;
+        if (poSecondsLeft <= 0) {
+          poIndex = (poIndex + 1) % ITEMS.length;
+          poSecondsLeft = 10;
+        }
+        renderPhotoOnlyCard();
+      }, 1000);
+    }
+
+    function stopPhotoOnly() {
+      poRunning = false;
+      if (poInterval) { clearInterval(poInterval); poInterval = null; }
     }
 
     function updateApToggleBtn() {
