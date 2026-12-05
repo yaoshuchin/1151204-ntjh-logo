@@ -580,7 +580,7 @@
           <div class="card-body">
             <span class="badge">${it.category}</span>
             <h2 class="card-title">${it.title}</h2>
-            <div class="author">✍️ ${it.cls} ${it.name}</div>
+            <div class="author">✍️ ${it.cls}${it.name ? " " + it.name : ""}</div>
             <p class="story">${it.story}</p>
             <div class="ocr-box">📝 原文（OCR）：\n${it.ocr}</div>
             <div class="audio-actions">
@@ -603,7 +603,7 @@
       info.innerHTML = `
         <span class="badge">${it.category}</span>
         <h2 style="margin:0">${it.title}</h2>
-        <div class="author">✍️ ${it.cls} ${it.name}</div>
+        <div class="author">✍️ ${it.cls}${it.name ? " " + it.name : ""}</div>
         <p class="story">${it.story}</p>
         <div class="ocr-box">📝 原文（OCR）：\n${it.ocr}</div>
         <div class="audio-actions">
@@ -648,7 +648,7 @@
         <div style="display:flex; flex-direction:column; gap:0.75rem;">
           <span class="badge">${it.category}</span>
           <h2 style="margin:0">${it.title}</h2>
-          <div class="author">✍️ ${it.cls} ${it.name}</div>
+          <div class="author">✍️ ${it.cls}${it.name ? " " + it.name : ""}</div>
           <p class="story">${it.story}</p>
           <div class="ocr-box">📝 原文（OCR）：\n${it.ocr}</div>
         </div>
